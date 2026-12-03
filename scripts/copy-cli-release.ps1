@@ -31,6 +31,7 @@ Copy-Item -LiteralPath (Join-Path $projectRoot "package.json") -Destination (Joi
 Copy-Item -LiteralPath (Join-Path $projectRoot "package-lock.json") -Destination (Join-Path $outputPath "package-lock.json") -Force
 
 $cmdPath = Join-Path $outputPath "skills-manager.cmd"
+Copy-Item -LiteralPath (Join-Path $projectRoot "scan-cli.cmd") -Destination $outputPath -Force
 @"
 @echo off
 node "%~dp0dist-electron\electron\cli.js" %*

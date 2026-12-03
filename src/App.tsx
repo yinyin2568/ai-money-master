@@ -37,6 +37,7 @@ import PromptGeneratorPanel from './components/PromptGeneratorPanel';
 import PromptManagerPanel from './components/PromptManagerPanel';
 import SceneMemoryPanel from './components/SceneMemoryPanel';
 import CliManagerPanel from './components/CliManagerPanel';
+import AiAppsPanel from './components/AiAppsPanel';
 import McpManagerPanel from './components/McpManagerPanel';
 import LocalAssetManagerPanel from './components/LocalAssetManagerPanel';
 import type { AiClientId, InstalledSkill, LocalAssetKind, LocalAssetScanResult, LocalCliScanResult, LocalMcpScanResult, LocalPromptScanOptions, LocalPromptScanResult, ManagementModuleId, OperationLogEntry, SecurityReport, ShareTarget, SkillDirectory, SyncMode } from './shared/types';
@@ -51,6 +52,7 @@ type PageId =
   | 'scene-memory'
   | 'local-prompts'
   | 'local-cli'
+  | 'ai-apps'
   | 'local-mcp'
   | 'local-plugins'
   | 'local-agents'
@@ -73,10 +75,11 @@ const navSections: NavSection[] = [
     { id: 'token-usage', label: 'Token 与费用统计', description: '按模块查看本地会话 Token 消耗、Skills 调用次数和费用估算。', icon: History }
   ] },
   { label: 'AI 资源中心', items: [
+    { id: 'ai-apps', label: '我的 AI 应用', description: '启动本机 AI 应用，将 Codex 资源导入 WorkBuddy。', icon: Box },
+    { id: 'local-cli', label: '我的 CLI', description: '扫描本机命令行工具，检查版本并选择要升级的工具。', icon: SquareTerminal },
     { id: 'skills', label: 'Skills', description: '管理 Skills、标签、星标、同步、打包和优化记忆。', icon: BookOpen },
     { id: 'local-prompts', label: '提示词', description: '扫描并管理本地提示词文件。', icon: FileText },
     { id: 'local-memories', label: '记忆', description: '查看本地记忆文件。', icon: Brain },
-    { id: 'local-cli', label: 'CLI', description: '查看本机 CLI 的安装状态、版本、程序路径和配置文件。', icon: SquareTerminal },
     { id: 'local-plugins', label: '插件', description: '查看本地插件与版本。', icon: Package },
     { id: 'local-mcp', label: 'MCP', description: '汇总本机 MCP Server 配置、传输方式、版本和来源路径。', icon: Network },
     { id: 'local-agents', label: 'Agent', description: '扫描本地 Agent 定义与配置文件。', icon: Bot }
@@ -554,6 +557,7 @@ export default function App() {
   }
 
   function renderPage() {
+    if (activePage === 'ai-apps') return <AiAppsPanel />;
     if (activePage === 'token-usage') {
       return <TokenUsagePanel onConfigureTokenSaving={() => setActivePage('local-prompts')} />;
     }
@@ -591,7 +595,7 @@ export default function App() {
     }
 
     if (activePage === 'local-cli') {
-      return <CliManagerPanel scanResult={cliScan} loading={cliLoading} onRescan={handleRescanClis} setNotice={setNotice} />;
+      return <CliManagerPanel scanResult={cliScan} loading={cliLoading} onChecked={setCliScan} setNotice={setNotice} />;
     }
 
     if (activePage === 'local-mcp') {
@@ -784,7 +788,7 @@ export default function App() {
                 新增模块
               </button>
             )}
-            {!['prompt', 'scene-memory', 'local-prompts', 'local-cli', 'local-plugins', 'local-mcp', 'local-agents', 'local-memories'].includes(activePage) && (
+            {!['prompt', 'scene-memory', 'ai-apps', 'local-prompts', 'local-cli', 'local-plugins', 'local-mcp', 'local-agents', 'local-memories'].includes(activePage) && (
               <button className="button secondary" onClick={() => void refreshData()}>
                 <RefreshCw size={16} />
                 重新扫描
@@ -792,7 +796,7 @@ export default function App() {
             )}
           </div>
         </header>
-        {desktopAvailable || activePage === 'prompt' ? renderPage() : <BrowserFallback />}
+        {desktopAvailable || activePage === 'prompt' || activePage === 'ai-apps' ? renderPage() : <BrowserFallback />}
       </section>
 
       {selectedSkill && (

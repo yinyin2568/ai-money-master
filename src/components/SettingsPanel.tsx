@@ -472,6 +472,7 @@ function productFromCandidate(productId: string): ProductKind {
     'replit',
     'codewhisperer',
     'supermaven',
+    'workbuddy',
     'custom'
   ];
   return knownProducts.includes(productId as ProductKind) ? (productId as ProductKind) : 'custom';

@@ -1,11 +1,19 @@
 {
   "name": "ai-money-master",
-  "version": "0.1.2",
+  "version": "0.1.5",
   "description": "AI省钱大师：本地 AI 工具、Skills 与 Token 成本管理器",
-  "author": { "name": "yinyin2568", "url": "https://github.com/yinyin2568" },
-  "repository": { "type": "git", "url": "https://github.com/yinyin2568/ai-money-master.git" },
+  "author": {
+    "name": "yinyin2568",
+    "url": "https://github.com/yinyin2568"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yinyin2568/ai-money-master.git"
+  },
   "homepage": "https://github.com/yinyin2568/ai-money-master#readme",
-  "bugs": { "url": "https://github.com/yinyin2568/ai-money-master/issues" },
+  "bugs": {
+    "url": "https://github.com/yinyin2568/ai-money-master/issues"
+  },
   "private": true,
   "type": "module",
   "main": "dist-electron/electron/main.js",
@@ -79,19 +87,24 @@
       "deleteAppDataOnUninstall": false,
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "perMachine": false
+      "perMachine": true,
+      "include": "scripts/windows-installer.nsh"
     }
   },
   "dependencies": {
     "ccusage": "20.0.23",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "semver": "^7.8.6",
+    "smol-toml": "^1.9.1",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
+    "@types/semver": "^7.8.0",
     "@vitejs/plugin-react": "^5.1.1",
     "concurrently": "^9.1.0",
     "cross-env": "^7.0.3",

@@ -26,6 +26,12 @@ import type {
 } from '../src/shared/types.js';
 
 const api: SkillsManagerApi = {
+  listAiApps: () => ipcRenderer.invoke('aiApps:list'),
+  scanAiApps: () => ipcRenderer.invoke('aiApps:scan'),
+  addAiApp: () => ipcRenderer.invoke('aiApps:add'),
+  openAiApp: (id, action) => ipcRenderer.invoke('aiApps:open', id, action),
+  previewWorkBuddy: (chooseSource, destination) => ipcRenderer.invoke('aiApps:preview', chooseSource, destination),
+  importWorkBuddy: (ids, expectedTarget, expectedSource) => ipcRenderer.invoke('aiApps:import', ids, expectedTarget, expectedSource),
   getStorageSettings: () => ipcRenderer.invoke('storage:get'),
   chooseStorageDirectory: () => ipcRenderer.invoke('storage:choose'),
   openStorageDirectory: () => ipcRenderer.invoke('storage:open'),
@@ -55,6 +61,8 @@ const api: SkillsManagerApi = {
   getTokenUsage: (days?: number) => ipcRenderer.invoke('tokenUsage:get', days),
   revealLocalPrompt: (promptPath: string) => ipcRenderer.invoke('prompts:reveal', promptPath),
   scanLocalClis: () => ipcRenderer.invoke('localTools:scanClis'),
+  checkLocalCliVersions: () => ipcRenderer.invoke('localTools:checkCliVersions'),
+  upgradeLocalCli: (id, current, latest, executablePath) => ipcRenderer.invoke('localTools:upgradeCli', id, current, latest, executablePath),
   scanLocalMcps: () => ipcRenderer.invoke('localTools:scanMcps'),
   readLocalConfig: (configPath: string) => ipcRenderer.invoke('localTools:readConfig', configPath),
   revealLocalResource: (resourcePath: string) => ipcRenderer.invoke('localTools:reveal', resourcePath),

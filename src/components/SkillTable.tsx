@@ -218,7 +218,7 @@ export default function SkillTable(props: SkillTableProps) {
   }
 
   return (
-    <section className="panel">
+    <section className="panel skills-panel">
       <div className="panel-header compact">
         <div>
           <h3>我的 Skills</h3>
@@ -340,9 +340,9 @@ export default function SkillTable(props: SkillTableProps) {
                 </button>
               </div>
               <div className="skill-main">
-                <strong>{skill.name}</strong>
+                <strong title={skill.name}>{skill.name}</strong>
                 {skill.disabled && <span className="repo-update-badge">已停用</span>}
-                <p>{skill.description || '暂无描述'}</p>
+                <p title={skill.description}>{skill.description || '暂无描述'}</p>
                 <code title={skill.localPath}>{skill.localPath}</code>
               </div>
               <div className="tag-list">
@@ -529,6 +529,7 @@ export default function SkillTable(props: SkillTableProps) {
 
 export function productLabel(product: ProductKind) {
   const labels: Record<ProductKind, string> = {
+    workbuddy: 'WorkBuddy',
     claude: 'Claude',
     codex: 'Codex',
     cursor: 'Cursor',

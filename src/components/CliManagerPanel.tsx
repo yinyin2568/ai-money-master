@@ -1,4 +1,4 @@
-import { Copy, FileCog, FolderOpen, Search, SquareTerminal, X } from 'lucide-react';
+import { CircleHelp, Copy, FileCog, FolderOpen, Search, SquareTerminal, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { LocalCliScanResult, LocalCliTool, LocalConfigFile } from '../shared/types';
 import { getErrorMessage } from '../shared/uiUtils';
@@ -6,7 +6,7 @@ import { getErrorMessage } from '../shared/uiUtils';
 interface CliManagerPanelProps {
   scanResult: LocalCliScanResult;
   loading: boolean;
-  onRescan: () => Promise<void>;
+  onChecked: (scan: LocalCliScanResult) => void;
   setNotice: (message: string) => void;
 }
 
@@ -16,6 +16,11 @@ export default function CliManagerPanel(props: CliManagerPanelProps) {
   const [selectedTool, setSelectedTool] = useState<LocalCliTool | null>(null);
   const [configContent, setConfigContent] = useState('');
   const [configLoading, setConfigLoading] = useState(false);
+  const [npmHelp, setNpmHelp] = useState(false);
+  const [operation, setOperation] = useState('');
+  const [feedback, setFeedback] = useState('');
+  const busy = props.loading || Boolean(operation);
+  const npm = props.scanResult.tools.find(tool => tool.id === 'npm');
 
   const installedCount = props.scanResult.tools.filter((tool) => tool.installed).length;
   const visibleTools = useMemo(() => {
@@ -29,6 +34,34 @@ export default function CliManagerPanel(props: CliManagerPanelProps) {
         .includes(normalizedQuery);
     });
   }, [props.scanResult.tools, query, statusFilter]);
+
+  async function checkAll() {
+    setOperation('正在扫描本机 CLI 并检查版本…');
+    setFeedback('');
+    try {
+      const scan = await getApi().checkLocalCliVersions();
+      props.onChecked(scan);
+      const checked = scan.tools.filter(tool => tool.installed);
+      setFeedback(scan.versionCheckSkipped === 'offline'
+        ? `已扫描到 ${checked.length} 个已安装工具。离线模式下仅显示本机版本。`
+        : `已检查 ${checked.length} 个已安装工具，${checked.filter(tool => tool.update?.status === 'available').length} 个可升级，${checked.filter(tool => tool.update?.status === 'unknown').length} 个未能确认版本。`);
+    } catch (error) {
+      setFeedback(getErrorMessage(error));
+    } finally { setOperation(''); }
+  }
+
+  async function upgrade(tool: LocalCliTool) {
+    if (!tool.version || !tool.update?.latest || !tool.executablePath) return;
+    setOperation(`正在处理 ${tool.name} 升级…`);
+    setFeedback('');
+    try {
+      const done = await getApi().upgradeLocalCli(tool.id, tool.version, tool.update.latest, tool.executablePath);
+      if (done) props.onChecked(await getApi().checkLocalCliVersions());
+      setFeedback(done ? `${tool.name} 已升级至 ${tool.update.latest}` : '已取消升级');
+    } catch (error) {
+      setFeedback(getErrorMessage(error));
+    } finally { setOperation(''); }
+  }
 
   async function viewConfigs(tool: LocalCliTool) {
     const files = tool.configFiles.filter((file) => file.exists);
@@ -68,13 +101,31 @@ export default function CliManagerPanel(props: CliManagerPanelProps) {
       <section className="panel">
         <div className="panel-header compact">
           <div>
-            <h3>本地 CLI</h3>
+            <h3>本机工具</h3>
             <p>{props.loading ? '正在读取命令与版本...' : `已安装 ${installedCount} / ${props.scanResult.tools.length} 个`}</p>
           </div>
-          <button className="button secondary" disabled={props.loading} onClick={() => void props.onRescan()}>
-            重新扫描 CLI
-          </button>
+          <div className="local-tool-actions">
+            <button className="button secondary" aria-expanded={npmHelp} onClick={() => setNpmHelp(!npmHelp)}><CircleHelp size={15} />npm 说明</button>
+            <button className="button primary" disabled={busy} onClick={() => void checkAll()}>扫描并检查版本</button>
+          </div>
         </div>
+        {npmHelp && <section className="cli-npm-help" aria-label="npm 说明">
+          <h4>本机 npm 版本 · {props.loading ? '读取中…' : npm?.version || (npm?.installed ? '读取失败' : '未发现')}</h4>
+          <dl className="cli-command-list">
+            <div><dt>查看 npm 版本</dt><dd><code>npm --version</code></dd></div>
+            <div><dt>查询 npm 最新版本</dt><dd><code>npm view npm version</code></dd></div>
+            <div><dt>列出全局包</dt><dd><code>npm ls --global --depth=0</code></dd></div>
+            <div><dt>检查全局包更新</dt><dd><code>npm outdated --global</code></dd></div>
+            <div><dt>查询包的最新版本</dt><dd><code>npm view &lt;包名&gt; version</code></dd></div>
+            <div><dt>升级到指定版本</dt><dd><code>npm install --global &lt;包名&gt;@&lt;版本&gt;</code></dd></div>
+          </dl>
+          <h4>在独立 CLI 目录扫描（Windows）</h4>
+          <dl className="cli-command-list">
+            <div><dt>扫描本机工具</dt><dd><code>.\scan-cli.cmd scan</code></dd></div>
+            <div><dt>查询版本并保存结果</dt><dd><code>.\scan-cli.cmd check --format json &gt; cli-versions.json</code></dd></div>
+          </dl>
+        </section>}
+        {(operation || feedback) && <p role="status">{operation || feedback}</p>}
         <div className="local-tools-toolbar">
           <label className="search-box">
             <Search size={16} />
@@ -102,10 +153,17 @@ export default function CliManagerPanel(props: CliManagerPanelProps) {
                 </div>
                 <dl className="local-tool-details">
                   <div><dt>版本</dt><dd>{tool.version ?? '—'}</dd></div>
+                  {tool.update && <div><dt>版本检查</dt><dd title={tool.update.message}>
+                    {{ current: '已是最新', ahead: '本机版本较新', available: '可升级', unknown: '未能确认' }[tool.update.status]}
+                    {tool.update.latest && ` · ${tool.update.latest}`}{tool.update.message && ` · ${tool.update.message}`}
+                  </dd></div>}
                   <div><dt>程序路径</dt><dd title={tool.executablePath}>{tool.executablePath ?? '未在 PATH 中发现'}</dd></div>
                   <div><dt>配置文件</dt><dd>{availableConfigs.length > 0 ? availableConfigs.map((file) => file.label).join('、') : '未发现'}</dd></div>
                 </dl>
                 <div className="local-tool-actions">
+                  {tool.update?.status === 'available' && (tool.update.npmPackage
+                    ? <button className="button small primary" disabled={busy} onClick={() => void upgrade(tool)}>升级到 {tool.update.latest}</button>
+                    : <button className="button small secondary" disabled={busy} onClick={() => void getApi().openExternalUrl(tool.update!.officialUrl).catch(error => setFeedback(getErrorMessage(error)))}>打开官方升级说明</button>)}
                   <button className="button small secondary" disabled={availableConfigs.length === 0} onClick={() => void viewConfigs(tool)}>
                     <FileCog size={14} />查看配置
                   </button>

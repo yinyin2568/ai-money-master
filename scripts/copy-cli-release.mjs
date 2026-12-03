@@ -24,6 +24,7 @@ await cp(path.join(distElectron, 'electron'), path.join(outputPath, 'dist-electr
 await cp(path.join(distElectron, 'src'), path.join(outputPath, 'dist-electron', 'src'), copyOptions);
 await cp(path.join(projectRoot, 'package.json'), path.join(outputPath, 'package.json'));
 await cp(path.join(projectRoot, 'package-lock.json'), path.join(outputPath, 'package-lock.json'));
+await cp(path.join(projectRoot, 'scan-cli.cmd'), path.join(outputPath, 'scan-cli.cmd'));
 
 await writeFile(
   path.join(outputPath, 'skills-manager.cmd'),

@@ -79,6 +79,7 @@ const DISCOVERY_IGNORED_DIRECTORIES = new Set([
 ]);
 const DEFAULT_MODULE_DEFINITIONS = [
   { productId: 'codex', label: 'Codex', relativePath: ['.codex', 'skills'] },
+  { productId: 'workbuddy', label: 'WorkBuddy', relativePath: ['.workbuddy', 'skills'] },
   { productId: 'claude', label: 'Claude Code', relativePath: ['.claude', 'skills'] },
   { productId: 'cursor', label: 'Cursor', relativePath: ['.cursor', 'skills'] },
   { productId: 'gemini', label: 'Gemini CLI', relativePath: ['.gemini', 'skills'] },
@@ -3093,6 +3094,7 @@ function productFromDirectoryId(directoryId: string): ProductKind {
 
 function isKnownProductKind(value: string): value is ProductKind {
   return [
+    'workbuddy',
     'claude',
     'codex',
     'cursor',

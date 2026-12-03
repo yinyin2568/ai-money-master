@@ -2,6 +2,10 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
 import type { IpcMainInvokeEvent } from 'electron';
 import path from 'node:path';
 import os from 'node:os';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { listAiApps, saveManualApp, scanAiApps } from './services/aiAppsService.js';
+import { adaptWorkBuddy } from './services/workBuddyImport.js';
 import { createStorageService, resolveDataDirectory, withStorageLock } from './services/storageService.js';
 import { stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +31,7 @@ import type {
   GithubStarMetaInput,
   GithubStarRepositoryInput,
   GithubStarSyncInput,
+  LocalCliScanResult,
   MarketplaceAddInput,
   MarketplaceInstallInput,
   PackageSkillsInput,
@@ -123,6 +128,75 @@ function registerIpcHandlers() {
   };
 
   handle('app:ping', () => 'pong');
+  handle('aiApps:list', listAiApps);
+  handle('aiApps:scan', () => {
+    let desktop = path.join(os.homedir(), 'Desktop');
+    try { desktop = app.getPath('desktop'); } catch { /* A redirected desktop may be unavailable. */ }
+    return scanAiApps(desktop, shell.readShortcutLink);
+  });
+  handle('aiApps:add', async () => {
+    const pick = await dialog.showOpenDialog({
+      title: '选择 AI 应用或快捷方式', properties: ['openFile'],
+      filters: [{ name: '应用程序', extensions: process.platform === 'darwin' ? ['app'] : ['exe', 'lnk'] }]
+    });
+    return pick.canceled ? null : saveManualApp(pick.filePaths[0], shell.readShortcutLink);
+  });
+  handle('aiApps:open', async (_event, id, action) => {
+    const entry = (await listAiApps()).find(item => item.id === id);
+    if (!entry) throw new Error('应用已移除，请重新扫描');
+    if (action === 'reveal') {
+      await stat(entry.installPath);
+      return shell.showItemInFolder(entry.installPath);
+    }
+    if (action !== 'launch') throw new Error('未知应用操作');
+    if (entry.source === 'Windows 应用包') {
+      await promisify(execFile)('explorer.exe', [entry.launchPath]).catch(error => {
+        // Explorer also returns 1 after successfully dispatching a shell launch.
+        if (error.code !== 1) throw error;
+      });
+    } else {
+      const error = await shell.openPath(entry.launchPath);
+      if (error) throw new Error(error);
+    }
+  });
+  const previews = new Map<number, { source: string; projectMode: boolean; target: string; workspace?: string; lastWorkspace?: string; ids: Set<string> }>();
+  const projectPreference = 'ai-money-master:workbuddy-source-project';
+  const workBuddyRoot = path.join(os.homedir(), '.workbuddy');
+  const sharedSkills = path.join(os.homedir(), '.agents', 'skills');
+  handle('aiApps:preview', async (event, chooseSource, destination) => {
+    const windowId = event.sender.id;
+    const previous = previews.get(windowId);
+    const savedProject = (await storageService.loadPreferences())[projectPreference];
+    const projectMode = chooseSource === 'user' ? false : chooseSource === true || (previous?.projectMode ?? true);
+    let source = projectMode ? (previous?.projectMode ? previous.source : savedProject) : (process.env.CODEX_HOME || path.join(os.homedir(), '.codex'));
+    if (chooseSource === true || !source) {
+      const pick = await dialog.showOpenDialog({ title: '选择 Codex 来源项目根目录', defaultPath: savedProject, properties: ['openDirectory'] });
+      if (pick.canceled) return null;
+      source = pick.filePaths[0];
+    }
+    destination ??= projectMode ? 'workspace' : 'global';
+    let workspace: string | undefined;
+    if (destination === 'workspace' || destination === 'choose-workspace') {
+      workspace = previous?.lastWorkspace ?? (process.platform === 'win32' ? 'D:\\AIcase' : path.join(os.homedir(), 'AIcase'));
+      if (destination === 'choose-workspace') {
+        const pick = await dialog.showOpenDialog({ title: '选择复制目标工作目录', defaultPath: workspace, properties: ['openDirectory', 'createDirectory'] });
+        if (pick.canceled) return null;
+        workspace = pick.filePaths[0];
+      }
+    } else if (destination !== 'global') throw new Error('未知目标位置');
+    const target = workspace ? path.join(workspace, '.workbuddy') : workBuddyRoot;
+    const report = await adaptWorkBuddy(source, target, undefined, sharedSkills, projectMode);
+    if (projectMode && source !== savedProject) await storageService.savePreference(projectPreference, source);
+    if (!previews.has(windowId)) event.sender.once('destroyed', () => previews.delete(windowId));
+    previews.set(windowId, { source, projectMode, target, workspace, lastWorkspace: workspace ?? previous?.lastWorkspace, ids: new Set(report.items.filter(row => row.status === '待导入').map(row => row.id)) });
+    return { ...report, workspace };
+  });
+  handle('aiApps:import', async (event, ids, expectedTarget, expectedSource) => {
+    const preview = previews.get(event.sender.id);
+    if (!preview || preview.source !== expectedSource || preview.target !== expectedTarget || !Array.isArray(ids) || !ids.length || !ids.every(id => preview.ids.has(id))) throw new Error('请重新预览后选择导入项');
+    const report = await adaptWorkBuddy(preview.source, preview.target, new Set(ids), sharedSkills, preview.projectMode);
+    return { ...report, workspace: preview.workspace };
+  });
   handle('storage:get', () => storageService.getSettings());
   handle('storage:choose', async () => {
     const result = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] });
@@ -169,7 +243,33 @@ function registerIpcHandlers() {
     const safePath = await promptsService.resolvePromptResource(promptPath, await skillsService.getDirectories());
     await revealInExplorer(safePath);
   });
-  handle('localTools:scanClis', () => localToolsService.scanLocalClis());
+  handle('localTools:scanClis', () => runCliScanScript('scan'));
+  async function requireOnlineCli(event: IpcMainInvokeEvent) {
+    assertTrustedSender(event);
+    await withStorageLock(os.homedir(), async () => {
+      ensureDataServices();
+      if ((await skillsService.getAppSettings()).offlineMode) throw new Error('离线模式已开启，请关闭后再检查或升级 CLI');
+    });
+  }
+  ipcMain.handle('localTools:checkCliVersions', async event => {
+    assertTrustedSender(event);
+    return runCliScanScript('check');
+  });
+  ipcMain.handle('localTools:upgradeCli', async (event, id, current, latest, executablePath) => {
+    await requireOnlineCli(event);
+    return localToolsService.upgradeLocalCli(id, current, latest, executablePath, async tool => {
+      const owner = BrowserWindow.fromWebContents(event.sender);
+      if (!owner) throw new Error('无法打开升级确认窗口');
+      const { response } = await dialog.showMessageBox(owner, {
+        type: 'question', buttons: ['取消', '确认升级'], defaultId: 0, cancelId: 0,
+        title: '确认升级 CLI', message: `将 ${tool.name} 从 ${current} 升级到 ${latest}？`,
+        detail: `程序位置：${executablePath}\n将更新全局 npm 包：${tool.update!.npmPackage}@${latest}`
+      });
+      if (response !== 1) return false;
+      await requireOnlineCli(event);
+      return true;
+    });
+  });
   handle('localTools:scanMcps', () => localToolsService.scanLocalMcps());
   handle('localTools:readConfig', (_event, configPath: string) => localToolsService.readLocalConfig(configPath));
   handle('localTools:reveal', async (_event, resourcePath: string) => {
@@ -287,6 +387,22 @@ function registerIpcHandlers() {
     skillsService.scanSkillSecurity(skillPath, skillId)
   );
   handle('security:scanAll', () => skillsService.scanAllSecurity());
+}
+
+async function runCliScanScript(action: 'scan' | 'check'): Promise<LocalCliScanResult> {
+  const args = [path.join(__dirname, 'cli.js'), 'cli', action, '--format', 'json'];
+  if (action === 'check') args.push('--local-if-offline');
+  try {
+    const { stdout } = await promisify(execFile)(process.execPath, args, {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+      windowsHide: true, timeout: 90000, maxBuffer: 2 * 1024 * 1024
+    });
+    return JSON.parse(stdout);
+  } catch (error) {
+    const failure = error as Error & { stderr?: string; killed?: boolean };
+    const detail = failure.killed ? '运行超时，请重试' : failure.stderr?.trim() || failure.message;
+    throw new Error(`CLI 扫描脚本执行失败：${detail}`);
+  }
 }
 
 async function openExternalUrl(value: string) {

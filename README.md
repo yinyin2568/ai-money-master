@@ -6,13 +6,14 @@
 
 适合同时使用多个 AI 开发工具、积累了许多 Skills 和提示词，希望整理本地资产、了解 Token 消耗并减少重复输入的用户。基于 Electron、React 和 TypeScript，桌面版直接安装使用，无需先安装 Node.js。
 
-当前版本：**0.1.2，公开预览版**。费用统计目前读取本机 **Codex** 会话；其他客户端的资产发现不代表已经接入它们的消费统计。省钱效果取决于任务、模型和使用方式，不承诺固定比例。
+当前源码版本为 **0.1.5**。费用统计目前读取本机 **Codex** 会话。省钱效果取决于任务、模型和使用方式。
 
 ## 阅读导航
 
 - [下载安装](#下载安装)
 - [五分钟上手](#五分钟上手)
 - [功能入口一览](#功能入口一览)
+- [扫描 CLI 并检查版本](#扫描-cli-并检查版本)
 - [模块与 Skills 管理](#模块与-skills-管理)
 - [提示词优化与恢复](#提示词优化与恢复)
 - [Token 与费用统计](#token-与费用统计)
@@ -55,7 +56,7 @@
 4. 更新时先退出应用，再运行新版安装包；重要配置可先备份应用数据目录。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\ai-money-master-0.1.2-win-x64.exe
+Get-FileHash -Algorithm SHA256 .\ai-money-master-0.1.5-win-x64.exe
 ```
 
 Windows 安装程序支持选择安装目录。当前安装包未配置代码签名；系统可能提示未知发布者，请核对下载来源和 SHA-256 校验值。更新与卸载不会主动删除应用自己的数据目录。安装路径与数据路径相互独立；修改安装路径不会搬迁 Skills 或账号配置。
@@ -88,7 +89,9 @@ macOS 构建默认未签名、未公证，尚无 Mac 实机安装验证。不要
 | 统计 | 本机 Codex 近 30 天 Token、每日趋势、模块聚合、费用估算和 RTK 累计收益 |
 | 我的 Skills | 搜索、收藏、标签、启停、复制、打包、调用记录和记忆优化 |
 | 我的提示词 | 文件扫描、查看、节约 Token 规则分项开关，以及 RTK 检测、安装和启用 |
-| 我的 CLI / 我的 MCP | 命令与版本发现、配置查看、脱敏复制和打开位置 |
+| 我的 CLI | 扫描本机工具、检查版本、确认升级，查看 npm 版本和常用命令 |
+| 我的 AI 应用 | 扫描、添加和启动本机 AI 应用。可预览 Codex 资源，勾选后导入 WorkBuddy 全局配置或复制到工作目录。 |
+| MCP | 查看服务配置、复制脱敏内容和打开文件位置 |
 | 我的插件 / 我的 Agent / 我的记忆 | 本地资产发现、筛选、内容查看和打开位置 |
 | GitHub转Skill | 从仓库创建本地可管理的 Skill |
 | 仓库技能管理 | 查看仓库来源、检查更新、更新本地技能 |
@@ -109,6 +112,18 @@ macOS 构建默认未签名、未公证，尚无 Mac 实机安装验证。不要
 5. 使用 GitHub / Gitee 功能时，在应用内配置自己的账号信息；不需要联网时可开启离线模式。
 
 应用会修改你明确选择的文件或配置。批量处理前建议先用少量测试文件确认效果。
+
+## 扫描 CLI 并检查版本
+
+打开 **AI 资源中心 → 我的 CLI**，点击右上角的 **扫描并检查版本**。应用会在后台运行随包脚本，按 PATH 查找支持的工具，再为已安装项查询上游版本。整个过程无需调用 AI 或打开终端。
+
+| 页面结果 | 可以做什么 |
+| --- | --- |
+| 可升级 | 查看本机版本和目标版本。应用确认工具由全局 npm 管理后，可点击升级并在确认框中核对版本与路径。其他安装方式可打开官方升级说明。 |
+| 已是最新 / 本机版本较新 | 查看本机版本和上游版本。 |
+| 未能确认 | 查看该工具的错误提示，稍后再次点击扫描。 |
+
+扫描清单包含 Codex CLI、Claude Code、Gemini CLI、OpenClaw、Node.js、npm、npx、Python、uv、uvx、Git、GitHub CLI 和 RTK。开启离线模式后，同一个按钮仍可扫描本机版本和程序位置。点击 **npm 说明** 可查看本机 npm 版本，以及列出全局包、查询更新和安装指定版本的命令。
 
 ## 模块与 Skills 管理
 
@@ -375,6 +390,9 @@ Windows PowerShell 示例：
 
 ```powershell
 npm ci --omit=dev --ignore-scripts
+.\scan-cli.cmd scan
+.\scan-cli.cmd check
+.\scan-cli.cmd check --format json > cli-versions.json
 .\skills-manager.cmd help
 .\skills-manager.cmd settings get
 .\skills-manager.cmd directories
@@ -386,6 +404,8 @@ macOS / Linux 示例：
 ```bash
 npm ci --omit=dev --ignore-scripts
 ./skills-manager help
+./skills-manager cli scan
+./skills-manager cli check --format json
 ./skills-manager scan
 ```
 
@@ -394,6 +414,7 @@ npm ci --omit=dev --ignore-scripts
 | 命令族 | 能力 |
 | --- | --- |
 | `scan` / `directories` | 扫描 Skills、查看模块目录 |
+| `cli scan` / `cli check` | 与桌面端“我的 CLI”共用扫描清单。本地扫描可离线运行，检查更新时查询上游版本。两种查询均支持 `--format json`。 |
 | `settings` | 读取配置、设置离线模式 |
 | `module` | 默认路径、创建本地/GitHub/NPX 模块、同步、移除模块 |
 | `skill` | 读取、启停、同步到目标目录、打包、标签、调用记录、优化和经验沉淀 |

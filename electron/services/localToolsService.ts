@@ -5,6 +5,7 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { createCliVersionCheck, parseCliVersion } from './cliVersions.js';
 import type {
   LocalCliScanResult,
   LocalCliTool,
@@ -43,7 +44,8 @@ const CLI_DEFINITIONS: CliDefinition[] = [
   { id: 'uv', name: 'uv', command: 'uv', versionArgs: ['--version'], configClientIds: [] },
   { id: 'uvx', name: 'uvx', command: 'uvx', versionArgs: ['--version'], configClientIds: [] },
   { id: 'git', name: 'Git', command: 'git', versionArgs: ['--version'], configClientIds: [] },
-  { id: 'gh', name: 'GitHub CLI', command: 'gh', versionArgs: ['--version'], configClientIds: [] }
+  { id: 'gh', name: 'GitHub CLI', command: 'gh', versionArgs: ['--version'], configClientIds: [] },
+  { id: 'rtk', name: 'RTK', command: 'rtk', versionArgs: ['--version'], configClientIds: [] }
 ];
 
 export function createLocalToolsService(options: LocalToolsServiceOptions = {}) {
@@ -76,21 +78,66 @@ export function createLocalToolsService(options: LocalToolsServiceOptions = {}) 
 
   async function scanLocalClis(): Promise<LocalCliScanResult> {
     const configFiles = await getConfigFiles();
-    const tools = await Promise.all(
-      CLI_DEFINITIONS.map(async (definition): Promise<LocalCliTool> => {
-        const executablePath = await resolveCommandPath(definition.command);
-        return {
-          id: definition.id,
-          name: definition.name,
-          command: definition.command,
-          installed: Boolean(executablePath),
-          executablePath,
-          version: executablePath ? await readCommandVersion(executablePath, definition.versionArgs) : undefined,
-          configFiles: configFiles.filter((file) => definition.configClientIds.includes(file.clientId))
-        };
-      })
-    );
+    const tools = await Promise.all(CLI_DEFINITIONS.map(definition => scanCli(definition, configFiles)));
     return { tools, scannedAt: Date.now() };
+  }
+
+  async function scanCli(definition: CliDefinition, configFiles: LocalConfigFile[]): Promise<LocalCliTool> {
+    let command = definition.command;
+    let executablePath = await resolveCommandPath(command);
+    if (!executablePath && definition.id === 'python' && process.platform !== 'win32') {
+      command = 'python3';
+      executablePath = await resolveCommandPath(command);
+    }
+    return {
+      id: definition.id,
+      name: definition.name,
+      command,
+      installed: Boolean(executablePath),
+      executablePath,
+      version: executablePath ? await readCommandVersion(executablePath, definition.versionArgs) : undefined,
+      configFiles: configFiles.filter((file) => definition.configClientIds.includes(file.clientId))
+    };
+  }
+
+  async function npmCommand(args: string[], timeout: number) {
+    const npm = await resolveCommandPath('npm');
+    if (!npm) throw new Error('未找到 npm');
+    return runCli(npm, args, timeout);
+  }
+
+  function versionChecker() {
+    return createCliVersionCheck(async () => (await npmCommand(['prefix', '--global'], 5000)).stdout.trim());
+  }
+
+  async function checkLocalCliVersions() {
+    const scan = await scanLocalClis();
+    return { ...scan, tools: await Promise.all(scan.tools.map(versionChecker())) };
+  }
+
+  let upgrading = false;
+  async function upgradeLocalCli(id: string, current: string, latest: string, executablePath: string, confirm: (tool: LocalCliTool) => Promise<boolean>) {
+    if (upgrading) throw new Error('已有 CLI 正在升级');
+    const definition = CLI_DEFINITIONS.find(item => item.id === id);
+    if (!definition) throw new Error('未知 CLI');
+    upgrading = true;
+    try {
+      const validate = async () => {
+        const tool = await versionChecker()(await scanCli(definition, []));
+        if (tool.update?.status !== 'available' || !tool.update.npmPackage || tool.version !== current ||
+            tool.update.latest !== latest || tool.executablePath !== executablePath) throw new Error('版本或安装来源已变化，或无法验证，请重新检查版本');
+        return tool;
+      };
+      const tool = await validate();
+      if (!await confirm(tool)) return false;
+      await validate();
+      await npmCommand(['install', '--global', tool.update!.npmPackage + '@' + latest, '--registry=https://registry.npmjs.org'], 180000);
+      const actual = await scanCli(definition, []);
+      if (actual.executablePath !== executablePath || parseCliVersion(actual.version ?? '')?.version !== latest) {
+        throw new Error(`npm 已执行，当前命令返回 ${actual.version ?? '未知版本'}，请重新扫描核对`);
+      }
+      return true;
+    } finally { upgrading = false; }
   }
 
   async function scanLocalMcps(): Promise<LocalMcpScanResult> {
@@ -128,7 +175,7 @@ export function createLocalToolsService(options: LocalToolsServiceOptions = {}) 
     const exactConfig = configFiles.find((file) => samePath(file.path, normalizedPath) && file.exists);
     if (exactConfig) return realpath(normalizedPath);
 
-    const commandPaths = await Promise.all(CLI_DEFINITIONS.map((definition) => resolveCommandPath(definition.command)));
+    const commandPaths = await Promise.all([...CLI_DEFINITIONS.map(definition => definition.command), 'python3'].map(resolveCommandPath));
     if (commandPaths.some((commandPath) => commandPath && samePath(commandPath, normalizedPath))) {
       return realpath(normalizedPath);
     }
@@ -145,12 +192,13 @@ export function createLocalToolsService(options: LocalToolsServiceOptions = {}) 
     return realpath(normalizedPath);
   }
 
-  return { scanLocalClis, scanLocalMcps, readLocalConfig, resolveManagedResource };
+  return { scanLocalClis, checkLocalCliVersions, upgradeLocalCli, scanLocalMcps, readLocalConfig, resolveManagedResource };
 }
 
 function buildConfigCandidates(homeDir: string, codexHome: string, appDataDir: string): Omit<LocalConfigFile, 'exists'>[] {
   const values = [
     configCandidate('codex', 'Codex', 'Codex config.toml', path.join(codexHome, 'config.toml'), 'toml'),
+    configCandidate('workbuddy', 'WorkBuddy', 'WorkBuddy mcp.json', path.join(homeDir, '.workbuddy', 'mcp.json'), 'json'),
     configCandidate('codex', 'Codex', 'Codex 用户配置', path.join(homeDir, '.codex', 'config.toml'), 'toml'),
     configCandidate('claude', 'Claude Code', 'Claude 全局配置', path.join(homeDir, '.claude.json'), 'json'),
     configCandidate('claude', 'Claude Code', 'Claude settings.json', path.join(homeDir, '.claude', 'settings.json'), 'json'),
@@ -191,7 +239,11 @@ function configCandidate(
 
 async function resolveCommandPath(command: string) {
   try {
-    const { stdout } = await execFileAsync('where.exe', [command], { timeout: 3000, windowsHide: true });
+    if (process.platform !== 'win32') {
+      const { stdout } = await execFileAsync('/usr/bin/which', [command], { timeout: 3000 });
+      return stdout.trim() || undefined;
+    }
+    const { stdout } = await execFileAsync('where.exe', ['$PATH:' + command], { timeout: 3000, windowsHide: true });
     const candidates = stdout.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
     return candidates.find((value) => ['.exe', '.cmd', '.bat'].includes(path.extname(value).toLowerCase()))
       ?? candidates.find((value) => !value.toLowerCase().endsWith('.ps1'))
@@ -201,22 +253,21 @@ async function resolveCommandPath(command: string) {
   }
 }
 
+function runCli(executablePath: string, args: string[], timeout: number) {
+  const options = { timeout, windowsHide: true, maxBuffer: 1024 * 1024, cwd: os.homedir() };
+  if (!/\.(cmd|bat)$/i.test(executablePath)) return execFileAsync(executablePath, args, options);
+  if (args.some(arg => !/^[\w@./:=+-]+$/.test(arg))) throw new Error('无效命令参数');
+  return execFileAsync('cmd.exe', ['/d', '/v:off', '/s', '/c', `""%CLI_TOOL_PATH%" ${args.join(' ')}"`], {
+    ...options, windowsVerbatimArguments: true, env: { ...process.env, CLI_TOOL_PATH: executablePath }
+  });
+}
+
 async function readCommandVersion(executablePath: string, versionArgs: string[]) {
   try {
-    const extension = path.extname(executablePath).toLowerCase();
-    const result = extension === '.cmd' || extension === '.bat'
-      ? await execFileAsync('cmd.exe', ['/d', '/c', 'call', executablePath, ...versionArgs], {
-          timeout: 5000,
-          windowsHide: true,
-          maxBuffer: 256 * 1024
-        })
-      : await execFileAsync(executablePath, versionArgs, { timeout: 5000, windowsHide: true, maxBuffer: 256 * 1024 });
+    const result = await runCli(executablePath, versionArgs, 12000);
     return normalizeVersionOutput(`${result.stdout}\n${result.stderr}`);
-  } catch (error) {
-    const output = error && typeof error === 'object'
-      ? `${'stdout' in error ? String(error.stdout ?? '') : ''}\n${'stderr' in error ? String(error.stderr ?? '') : ''}`
-      : '';
-    return normalizeVersionOutput(output) || '版本读取失败';
+  } catch {
+    return '版本读取失败';
   }
 }
 

@@ -1,5 +1,8 @@
+import type { AdaptReport, DesktopAiApp } from './aiApps.js';
+
 export type ProductKind =
   | 'claude'
+  | 'workbuddy'
   | 'codex'
   | 'cursor'
   | 'gemini'
@@ -408,11 +411,19 @@ export interface LocalCliTool {
   executablePath?: string;
   version?: string;
   configFiles: LocalConfigFile[];
+  update?: {
+    status: 'current' | 'ahead' | 'available' | 'unknown';
+    latest?: string;
+    message?: string;
+    npmPackage?: string;
+    officialUrl: string;
+  };
 }
 
 export interface LocalCliScanResult {
   tools: LocalCliTool[];
   scannedAt: number;
+  versionCheckSkipped?: 'offline';
 }
 
 export interface LocalMcpServer {
@@ -697,6 +708,12 @@ export interface SwitchStorageInput {
 }
 
 export interface SkillsManagerApi {
+  listAiApps(): Promise<DesktopAiApp[]>;
+  scanAiApps(): Promise<{ apps: DesktopAiApp[]; warning?: string }>;
+  addAiApp(): Promise<DesktopAiApp[] | null>;
+  openAiApp(id: string, action: 'launch' | 'reveal'): Promise<void>;
+  previewWorkBuddy(chooseSource?: boolean | 'user', destination?: 'global' | 'workspace' | 'choose-workspace'): Promise<AdaptReport | null>;
+  importWorkBuddy(ids: string[], expectedTarget: string, expectedSource: string): Promise<AdaptReport>;
   getStorageSettings: () => Promise<StorageSettings>;
   chooseStorageDirectory: () => Promise<string | null>;
   openStorageDirectory: () => Promise<void>;
@@ -726,6 +743,8 @@ export interface SkillsManagerApi {
   getTokenUsage: (days?: number) => Promise<TokenUsageReport>;
   revealLocalPrompt: (promptPath: string) => Promise<void>;
   scanLocalClis: () => Promise<LocalCliScanResult>;
+  checkLocalCliVersions: () => Promise<LocalCliScanResult>;
+  upgradeLocalCli: (id: string, current: string, latest: string, executablePath: string) => Promise<boolean>;
   scanLocalMcps: () => Promise<LocalMcpScanResult>;
   readLocalConfig: (configPath: string) => Promise<string>;
   revealLocalResource: (resourcePath: string) => Promise<void>;

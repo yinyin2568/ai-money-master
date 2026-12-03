@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { createSkillsService } from './services/skillsService.js';
+import { createLocalToolsService } from './services/localToolsService.js';
 import os from 'node:os';
 import { withStorageLock } from './services/storageService.js';
 import { createGithubSkillStatusReport } from '../src/shared/githubSkillStatusReport.js';
@@ -82,6 +83,41 @@ async function handleSettings(subcommand: string | undefined, args: ParsedArgs) 
   }
 
   throw new Error(`未知 settings 子命令：${subcommand ?? ''}`);
+}
+
+async function queryLocalClis(subcommand = 'scan', ...options: string[]) {
+  if (['--help', '-h', 'help'].includes(subcommand)) {
+    printText('cli scan   扫描本机 CLI\ncli check  扫描并联网查询最新版本\n可选参数：--format text 或 --format json\n');
+    return;
+  }
+  const action = oneOf(subcommand, ['scan', 'check'] as const);
+  const args = parseArgs(options);
+  const format = oneOf(args.format ?? 'text', ['text', 'json'] as const);
+  const tools = createLocalToolsService();
+  let skipOffline = false;
+  if (action === 'check') {
+    const settings = await withStorageLock(os.homedir(), () => createSkillsService().getAppSettings());
+    skipOffline = settings.offlineMode;
+    if (skipOffline && !readBoolean(args['local-if-offline'], false)) throw new Error('离线模式已开启。使用 cli scan 可查看本机版本。');
+  }
+  const result = action === 'check' && !skipOffline ? await tools.checkLocalCliVersions() : await tools.scanLocalClis();
+  if (skipOffline) {
+    if (format === 'json') return printJson({ ...result, versionCheckSkipped: 'offline' });
+    printText('离线模式已开启，仅显示本机版本。\n');
+  }
+  if (format === 'json') return printJson(result);
+  printText(`已发现 ${result.tools.filter(tool => tool.installed).length} / ${result.tools.length} 个 CLI\n\n`);
+  for (const tool of result.tools) {
+    const fields = [tool.name, tool.installed ? tool.version || '版本未知' : '未发现'];
+    if (tool.update) {
+      const labels = { available: '可升级', current: '已是最新', ahead: '本机版本较新', unknown: '未能确认' };
+      fields.push(labels[tool.update.status]);
+      if (tool.update.latest) fields.push('上游 ' + tool.update.latest);
+      if (tool.update.message) fields.push(tool.update.message);
+    }
+    printText(fields.join(' · ') + '\n');
+    if (tool.executablePath) printText('  ' + tool.executablePath + '\n');
+  }
 }
 
 async function handleModule(subcommand: string | undefined, args: ParsedArgs) {
@@ -510,6 +546,8 @@ function helpText() {
 
 用法：
   skills-manager scan
+  skills-manager cli scan
+  skills-manager cli check --format json
   skills-manager directories
   skills-manager settings get
   skills-manager settings offline --enabled true
@@ -572,10 +610,11 @@ function helpText() {
 `;
 }
 
-withStorageLock(os.homedir(), async () => {
+const run = process.argv[2] === 'cli' ? queryLocalClis(...process.argv.slice(3)) : withStorageLock(os.homedir(), async () => {
   service = createSkillsService();
   await main();
-}).catch((error) => {
+});
+run.catch((error) => {
   process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
   process.exitCode = 1;
 });

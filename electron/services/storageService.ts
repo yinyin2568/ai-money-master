@@ -74,7 +74,7 @@ export function withStorageLock<T>(homeDir: string, operation: () => Promise<T>)
   return result;
 }
 
-async function atomicJson(file: string, value: unknown) {
+export async function atomicJson(file: string, value: unknown) {
   await mkdir(path.dirname(file), { recursive: true });
   const temporary = `${file}.${randomUUID()}.tmp`;
   try {

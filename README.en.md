@@ -4,13 +4,14 @@
 
 A local manager for AI development tools, Skills, prompts, and Codex token costs. It brings local AI assets into one place and offers practical ways to reduce repeated input and command output with reusable Skills, prompt rules, and RTK.
 
-The desktop app uses Electron, React, and TypeScript. You can install the Windows desktop build without first installing Node.js. This project is currently **v0.1.2, a public preview**. Cost statistics currently read **local Codex sessions**; discovering assets from other clients does not mean their usage or bills are tracked. Savings depend on your tasks, models, and workflow. No fixed saving rate is promised.
+The desktop app uses Electron, React, and TypeScript. You can install the Windows desktop build without first installing Node.js. The current source version is **0.1.5**. Cost statistics cover **local Codex sessions**. Savings depend on your tasks, models, and workflow.
 
 ## Contents
 
 - [Download and install](#download-and-install)
 - [Quick start](#quick-start)
 - [Features and navigation](#features-and-navigation)
+- [Scan CLI tools and check versions](#scan-cli-tools-and-check-versions)
 - [Modules and Skills](#modules-and-skills)
 - [Prompt rules and recovery](#prompt-rules-and-recovery)
 - [Token and cost statistics](#token-and-cost-statistics)
@@ -53,7 +54,7 @@ Open the [Releases page](https://github.com/yinyin2568/ai-money-master/releases)
 4. For an update, close the app first, then run the newer installer. Back up important settings beforehand if needed.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\ai-money-master-0.1.2-win-x64.exe
+Get-FileHash -Algorithm SHA256 .\ai-money-master-0.1.5-win-x64.exe
 ```
 
 The Windows installer lets you choose its installation directory. The current installer is **unsigned**, so Windows may show an unknown-publisher warning; verify the download source and SHA-256. Updating or uninstalling does not intentionally delete the app's separate data directory. Moving the installation directory does not move your Skills, client configuration, or account settings.
@@ -88,7 +89,9 @@ The interface uses Chinese page labels. The table maps each page to its purpose.
 | 统计 (Statistics) | Last 30 days of local Codex tokens, daily chart, module grouping, cost estimates, and cumulative RTK results |
 | 我的 Skills (My Skills) | Search, favorites, tags, enable/disable, copy, package, call records, and memory optimization |
 | 我的提示词 (My Prompts) | Discover and view prompt files; manage individual token-saving rules and RTK controls |
-| 我的 CLI / 我的 MCP | Find commands, versions, and configurations; inspect, copy redacted configuration, and locate files |
+| 我的 CLI | Scan local tools, check versions, confirm upgrades, and view npm commands |
+| 我的 AI 应用 | Discover, add, and launch local AI apps. Preview Codex resources and select which ones to import into WorkBuddy globally or copy to a workspace. |
+| MCP | Inspect server configuration, copy redacted text, and locate configuration files |
 | 我的插件 / 我的 Agent / 我的记忆 | Discover and inspect local assets and open their locations |
 | GitHub转Skill | Turn a repository into a locally managed Skill |
 | 仓库技能管理 | Track repository sources, check updates, and update local Skills |
@@ -99,6 +102,14 @@ The interface uses Chinese page labels. The table maps each page to its purpose.
 | 安全扫描 / 日志 | Rule-based scan results and local operation logs |
 
 Security scanning uses rules and can miss problems or raise false alarms. Review imported Skills, scripts, and NPX packages yourself before executing them.
+
+## Scan CLI tools and check versions
+
+Open **AI 资源中心 → 我的 CLI** and click **扫描并检查版本** (Scan and check versions). The desktop app runs its bundled script, looks for supported tools on PATH, and checks upstream versions for the ones it finds. You can run the scan directly from the app without an AI session or a terminal.
+
+The catalog covers Codex CLI, Claude Code, Gemini CLI, OpenClaw, Node.js, npm, npx, Python, uv, uvx, Git, GitHub CLI, and RTK. Each card shows the installed version and whether an update is available. If a check fails, the card displays the reason. In offline mode the same button lists local versions and executable paths.
+
+For a verified global npm installation, choose the upgrade and confirm the target version and path. Other installations link to official upgrade instructions. Open **npm 说明** to see the local npm version and commands for listing global packages, checking for updates, and installing a specific version.
 
 ## Quick start
 
@@ -357,6 +368,8 @@ Use `skills-manager.cmd` on Windows, or `./skills-manager` on macOS/Linux. The C
 
 ```powershell
 # Windows PowerShell
+.\scan-cli.cmd scan
+.\scan-cli.cmd check --format json > cli-versions.json
 .\skills-manager.cmd help
 .\skills-manager.cmd settings get
 .\skills-manager.cmd directories
@@ -365,6 +378,8 @@ Use `skills-manager.cmd` on Windows, or `./skills-manager` on macOS/Linux. The C
 
 ```bash
 # macOS / Linux
+./skills-manager cli scan
+./skills-manager cli check --format json
 ./skills-manager help
 ./skills-manager scan
 ```
@@ -374,6 +389,7 @@ If the Unix shim loses its executable bit, run `node dist-electron/electron/cli.
 | Command family | Capabilities |
 | --- | --- |
 | `scan` / `directories` | Scan Skills and list module directories |
+| `cli scan` / `cli check` | Scan installed CLI tools locally or check their upstream versions. Both accept `--format json`. |
 | `settings` | Read settings and set offline mode |
 | `module` | Default paths; create local/GitHub/NPX modules; sync or remove modules |
 | `skill` | Read, enable/disable, copy/link to a module, package, tag, track calls, optimize, and record experience |
